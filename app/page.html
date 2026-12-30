@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integration support agent</title>
+<style>
+  :root { --ink:#1f2a24; --quiet:#58675e; --line:#d3dad5; --page:#f4f6f4; --card:#fff; --main:#1e6045; --soft:#e6efe9; --warn:#8a4b00; --bad:#a32020 }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--page); color:var(--ink); font:16px/1.5 system-ui,sans-serif }
+  h1 { font-size:1.35rem; margin:0 } h2 { font-size:1.15rem; margin:0 0 .5rem } h3 { font-size:1rem; margin:0 0 .5rem }
+  p { margin:.4rem 0 }
+  .top { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.75rem 1.5rem; align-items:center; padding:1rem 1.25rem; background:var(--card); border-bottom:1px solid var(--line) }
+  main > div { min-width:0 }
+  main { display:grid; grid-template-columns:minmax(15rem,21rem) minmax(0,1fr); gap:1.25rem; max-width:76rem; margin:0 auto; padding:1.25rem }
+  .quiet { color:var(--quiet); font-size:.9rem } .problem { color:var(--bad); margin:.4rem 0 } .problem:empty { display:none }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:1rem 1.15rem; margin-bottom:1rem }
+  label { display:grid; grid-template-columns:minmax(0,1fr); gap:.25rem; font-size:.9rem; color:var(--quiet) }
+  select, input, textarea, button { font:inherit; padding:.45rem .6rem; border:1px solid #87968d; border-radius:4px; background:#fff; color:var(--ink); max-width:100% }
+  textarea { width:100%; min-height:6rem; resize:vertical }
+  button { cursor:pointer } button.go { background:var(--main); border-color:var(--main); color:#fff } button:disabled { opacity:.55; cursor:default }
+  :focus-visible { outline:3px solid #7fb79a; outline-offset:1px }
+  #new select { width:100% }
+  #new button { margin-top:.6rem } #new label + label { margin-top:.75rem }
+  #runs { list-style:none; margin:0; padding:0 }
+  #runs button { width:100%; grid-template-columns:minmax(0,1fr); text-align:left; border-color:var(--line); margin-bottom:.4rem; display:grid }
+  #runs button[aria-current=true] { background:var(--soft); border-color:var(--main) }
+  .steps { list-style:none; margin:0; padding:0 } .steps li { border-top:1px solid var(--line); padding:.45rem 0 }
+  summary { cursor:pointer } summary b { font-weight:600 } code, pre { font:.85rem/1.5 ui-monospace,Consolas,monospace; overflow-wrap:anywhere }
+  pre { white-space:pre-wrap; margin:.4rem 0; padding:.7rem; background:var(--page); border-radius:4px; max-height:20rem; overflow:auto }
+  .refused { color:var(--warn) } .proposal { border-color:var(--main) }
+  dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.25rem 1rem; margin:.6rem 0 } dt { color:var(--quiet) } dd { margin:0 }
+  .buttons { display:flex; flex-wrap:wrap; gap:.6rem; margin-top:.9rem }
+  @media (max-width:46rem) { main { grid-template-columns:minmax(0,1fr); padding:.9rem } .top { padding:.9rem } }
+</style>
+</head>
+<body>
+<div class="top">
+  <div><h1>Integration support agent</h1><div class="quiet" id="mode"></div></div>
+  <div id="signin"></div>
+</div>
+<main>
+  <div>
+    <form class="box" id="new">
+      <h2>New ticket</h2>
+      <label id="examplebox" hidden>Example<select id="example"></select></label>
+      <label>What is the problem?<textarea id="ticket" required minlength="10" maxlength="2000"></textarea></label>
+      <button class="go">Investigate</button>
+      <p class="problem" id="newproblem" role="alert"></p>
+    </form>
+    <h2>Investigations</h2>
+    <p class="quiet" id="none">None yet.</p>
+    <ul id="runs"></ul>
+  </div>
+  <div id="detail" aria-live="polite"><div class="box"><h2>How it works</h2>
+    <p>Describe a problem. The agent looks at the interfaces, queues, target systems and runbooks, and proposes one action with its evidence.</p>
+    <p>Nothing changes until a person approves. A change to a system needs a lead, and never the person who opened the ticket.</p></div></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text = "", props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
+const ACTIONS = { restart_consumer:"Restart the consumer", replay_failed:"Send the failed messages again", park_message:"Move the blocking message aside",
+  roll_back:"Go back to the previous version", add_consumer:"Start one more consumer", hand_over:"Hand over", no_action:"No action needed" };
+const CAUSES = { consumer_stopped:"The consumer has stopped", target_down:"The target system is down", fault_fixed:"An earlier fault is fixed",
+  certificate_expired:"The certificate has expired", credentials_rejected:"The sign-in is rejected", bad_release:"A new release causes the errors",
+  bad_data:"A message has wrong content", blocking_message:"One message blocks the queue", slow_consumer:"The consumer is too slow",
+  rate_limited:"The target limits the calls", never_sent:"The message was never sent", already_done:"The message was delivered", unknown:"The cause is not clear" };
+const TOOLS = { list_interfaces:"Listed the interfaces", trace_message:"Traced the message", check_interface:"Checked the interface", check_target:"Checked the target system",
+  read_failed_messages:"Read the failed messages", recent_changes:"Looked at recent changes", search_runbooks:"Searched the runbooks", propose_action:"Proposed an action" };
+const STATUS = { working:"Working", proposed:"Proposal ready", "no conclusion":"No conclusion", failed:"Failed" };
+const DECIDED = { open:"Waiting for a decision", running:"Being carried out", done:"Done", rejected:"Rejected", stopped:"Not carried out", unclear:"Result unclear" };
+let key = "", person = "", selected = null, drawn = "";
+
+async function api(path, body) {
+  const headers = { "X-Person": person, "Authorization": `Bearer ${key}` };
+  if (body) headers["Content-Type"] = "application/json";
+  const reply = await fetch(path, body ? { method:"POST", headers, body:JSON.stringify(body) } : { headers });
+  const data = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw Object.assign(new Error(typeof data.detail === "string" ? data.detail : "Please check the text and try again."), { status:reply.status });
+  return data;
+}
+
+function row(run) {
+  const item = el("li"), button = el("button", "", { type:"button" });
+  button.append(el("span", run.ticket.length > 70 ? run.ticket.slice(0, 70) + "..." : run.ticket), el("span", `${run.decision && run.decision !== "open" ? DECIDED[run.decision] : STATUS[run.status]}, opened by ${run.started_by}`, { className:"quiet" }));
+  button.setAttribute("aria-current", run.id === selected);
+  button.addEventListener("click", () => { selected = run.id; drawn = ""; refresh(); });
+  item.append(button); return item;
+}
+
+function steps(run) {
+  const box = el("div", "", { className:"box" }), list = el("ul", "", { className:"steps" });
+  box.append(el("h3", "What the agent did"));
+  for (const s of run.steps) {
+    const item = el("li"), more = el("details"), head = el("summary", `${s.number}. `);
+    head.append(el("b", TOOLS[s.tool] ?? s.tool));
+    const about = s.args.interface ?? s.args.business_key ?? s.args.description;
+    if (about) head.append(` ${about}`);
+    if (!s.ok) head.append(el("span", " (refused)", { className:"refused" }));
+    more.append(head, el("pre", s.result)); item.append(more); list.append(item);
+  }
+  if (run.status === "working") list.append(el("li", "Working...", { className:"quiet" }));
+  box.append(list); return box;
+}
+
+function proposal(run) {
+  const p = run.proposal, b = p.body, box = el("div", "", { className:"box proposal" }), facts = el("dl");
+  box.append(el("h2", CAUSES[b.cause]), el("p", b.explanation));
+  const fact = (name, value) => facts.append(el("dt", name), el("dd", value));
+  fact("Interface", b.interface);
+  fact("Proposed action", ACTIONS[b.action] + (b.team ? ` to the team ${b.team}` : ""));
+  fact("Evidence", `Steps ${b.evidence.join(", ")}`);
+  fact("Checks", p.checks.join(". "));
+  fact("Status", DECIDED[p.status] + (p.decided_by ? ` (${p.decided_by})` : ""));
+  if (p.outcome) fact("Result", p.outcome);
+  box.append(facts);
+  if (p.status === "open") {
+    const problem = el("p", "", { className:"problem" }), buttons = el("div", "", { className:"buttons" });
+    problem.setAttribute("role", "alert");
+    for (const [label, approve] of [["Approve", true], ["Reject", false]]) {
+      const button = el("button", label, { type:"button", className:approve ? "go" : "" });
+      button.addEventListener("click", async () => {
+        for (const other of buttons.children) other.disabled = true;
+        try { await api(`/api/runs/${run.id}/decision`, { approve }); drawn = ""; await refresh(); }
+        catch (error) { problem.textContent = error.message; for (const other of buttons.children) other.disabled = false; }
+      });
+      buttons.append(button);
+    }
+    box.append(buttons, problem);
+  }
+  return box;
+}
+
+async function refresh() {
+  if (!person && !key) return;
+  try {
+    const state = await api("/api/state");
+    $("mode").textContent = `Investigates with: ${state.model}${state.log_intact ? "" : ". Warning: the log was changed from outside."}`;
+    $("none").hidden = state.runs.length > 0;
+    const focus = [...$("runs").children].findIndex(i => i.contains(document.activeElement));
+    $("runs").replaceChildren(...state.runs.map(row));
+    if (focus >= 0) $("runs").children[focus]?.firstChild.focus();
+    if (selected) {
+      const run = await api(`/api/runs/${selected}`), mark = JSON.stringify([run.id, run.status, run.steps.length, run.proposal?.status, run.proposal?.outcome]);
+      if (mark !== drawn) {
+        drawn = mark;
+        const head = el("div", "", { className:"box" });
+        head.append(el("h3", "Ticket"), el("p", run.ticket));
+        if (run.message) head.append(el("p", run.message, { className:"problem" }));
+        $("detail").replaceChildren(head, ...(run.proposal ? [proposal(run)] : []), steps(run));
+      }
+    }
+  } catch (error) {
+    $("mode").textContent = error.status === 401 ? "Please sign in with a valid key." : "The agent is not answering. Check that it is still running.";
+  }
+}
+
+$("new").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = $("new").querySelector("button"); button.disabled = true; $("newproblem").textContent = "";
+  try { selected = (await api("/api/runs", { text:$("ticket").value })).run; drawn = ""; await refresh(); if (innerWidth < 740) $("detail").scrollIntoView(); }
+  catch (error) { $("newproblem").textContent = error.message; }
+  button.disabled = false;
+});
+
+(async () => {
+  const setup = await (await fetch("/api/setup")).json(), label = el("label");
+  if (setup.demo) {
+    const pick = el("select"); label.append("Working as", pick);
+    for (const p of setup.people) pick.append(new Option(`${p.name} (${p.role})`, p.name));
+    pick.addEventListener("change", () => { person = pick.value; refresh(); });
+    person = pick.value;
+    for (const text of setup.examples) $("example").append(new Option(text.length > 60 ? text.slice(0, 60) + "..." : text, text));
+    $("example").addEventListener("change", () => { $("ticket").value = $("example").value; });
+    $("ticket").value = $("example").value; $("examplebox").hidden = false;
+  } else {
+    const input = el("input", "", { type:"password", autocomplete:"off" }); label.append("Your key", input);
+    input.addEventListener("change", () => { key = input.value.trim(); refresh(); });
+    $("mode").textContent = "Enter your key to start.";
+  }
+  $("signin").append(label);
+  refresh(); setInterval(refresh, 1500);
+})();
+</script>
+</body>
+</html>
