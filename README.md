@@ -44,7 +44,11 @@ flowchart LR
 
 ## Try it
 
-Needs Python 3.11 or newer. No Docker, no account and no AI key.
+**In the browser, nothing to install.** [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/srikanthvangari-ai/integration-support-agent)
+
+You need a free GitHub account. Select Create codespace and wait about two minutes. If you are asked, trust the folder. The project then starts by itself, and the message "Open in Browser" leads to the page.
+
+**On your own computer.** Needs Python 3.11 or newer. No Docker, no account and no AI key.
 
 ```
 python -m venv .venv
