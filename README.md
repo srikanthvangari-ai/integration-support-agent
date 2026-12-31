@@ -4,6 +4,10 @@ An AI agent that investigates integration problems, shows its evidence and propo
 
 ![An investigation with cause, evidence, checks and result](docs/investigation.png)
 
+**Demo, 81 seconds.** It runs with the fixed plan, without an AI model.
+
+https://github.com/user-attachments/assets/0bba5bdc-e6ef-4b65-adbb-06a6dcfb068c
+
 ## The problem
 
 "Order SO-1042 is paid, but it is not in the ERP." To answer this, a support engineer checks the message, the queue, the consumer, the target system, recent releases and the runbooks. The checks are the same every time, but they are spread over many tools, and only a few people know all of them.
