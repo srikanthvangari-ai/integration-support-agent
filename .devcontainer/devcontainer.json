@@ -1,0 +1,15 @@
+{
+  "name": "Integration support agent",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "pip install -r requirements.txt",
+  "postAttachCommand": "python -m app.main demo",
+  "forwardPorts": [
+    8100
+  ],
+  "portsAttributes": {
+    "8100": {
+      "label": "Integration support agent",
+      "onAutoForward": "notify"
+    }
+  }
+}
