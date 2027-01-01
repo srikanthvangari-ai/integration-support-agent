@@ -35,7 +35,7 @@ def pick_model() -> ChatModel | FixedPlan:
     url, name = settings.get("LLM_URL"), settings.get("LLM_MODEL")
     if bool(url) != bool(name):
         raise SystemExit("Set both LLM_URL and LLM_MODEL, or neither")
-    return ChatModel(url, name, settings.get("LLM_KEY")) if url else FixedPlan()
+    return ChatModel(url, name, settings.get("LLM_KEY"), pause=float(settings.get("LLM_PAUSE", "0"))) if url else FixedPlan()
 
 
 def build(database: Path | None = None, systems: Systems | None = None) -> Service:

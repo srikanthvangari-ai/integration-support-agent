@@ -12,6 +12,7 @@ class ToolCall:
     id: str
     name: str
     args: dict | None      # None when the model wrote something that is not JSON
+    extra: dict = field(default_factory=dict)      # fields that a service adds and wants back, such as Gemini's signature
 
 
 @dataclass
@@ -28,13 +29,14 @@ class ModelError(Exception):
 class ChatModel:
     """Works with every service that offers /chat/completions with tools, such as Azure OpenAI, Mistral or Ollama."""
 
-    def __init__(self, url: str, name: str, key: str = "", transport: httpx.AsyncBaseTransport | None = None, wait: float = 2):
-        self.url, self.name, self.wait = url.rstrip("/"), name, wait
+    def __init__(self, url: str, name: str, key: str = "", transport: httpx.AsyncBaseTransport | None = None, wait: float = 2, pause: float = 0):
+        self.url, self.name, self.wait, self.pause = url.rstrip("/"), name, wait, pause
         self.client = httpx.AsyncClient(timeout=120, transport=transport, headers={"Authorization": f"Bearer {key}"} if key else {})
 
     async def reply(self, messages: list[dict], tools: list[dict]) -> Reply:
         body = {"model": self.name, "messages": messages, "tools": tools}
         for attempt in range(3):
+            await asyncio.sleep(self.pause)
             try:
                 answer = await self.client.post(f"{self.url}/chat/completions", json=body)
             except httpx.HTTPError as e:
@@ -59,7 +61,8 @@ class ChatModel:
                     args = json.loads(call["function"]["arguments"] or "{}")
                 except ValueError:
                     args = None
-                calls.append(ToolCall(call["id"], call["function"]["name"], args if isinstance(args, dict) else None))
+                extra = {k: v for k, v in call.items() if k == "extra_content"}
+                calls.append(ToolCall(call["id"], call["function"]["name"], args if isinstance(args, dict) else None, extra))
             return Reply(message.get("content") or "", calls, (data.get("usage") or {}).get("total_tokens", 0))
         except (KeyError, IndexError, TypeError, ValueError) as e:
             raise ModelError("The AI service sent an answer that could not be read") from e

@@ -64,7 +64,7 @@ python -m app.main demo
 
 Open http://127.0.0.1:8100, pick an example and select Investigate. Then try to approve as anna (support), and again as ben (lead).
 
-**With an AI model.** Copy `.env.example` to `.env` and fill in the `LLM_` lines. The model needs an OpenAI-style chat API with tool calls, such as Mistral, Azure OpenAI or Ollama. Without a model, a fixed plan makes the same checks in the same order and applies a list of rules.
+**With an AI model.** Copy `.env.example` to `.env` and fill in the `LLM_` lines. The model needs an OpenAI-style chat API with tool calls, such as OpenAI, Azure OpenAI, Gemini, Mistral or Ollama. Changing the service means changing these lines, not the code. Without a model, a fixed plan makes the same checks in the same order and applies a list of rules.
 
 **From another MCP client.** `python -m app.mcp_server` offers the same tools to a desktop assistant or an editor. See the [setup guide](docs/setup-guide.md).
 
@@ -76,9 +76,16 @@ Open http://127.0.0.1:8100, pick an example and select Investigate. Then try to 
 | --- | --- | --- | --- | --- |
 | Fixed plan | 12 basic | 12 | 12 | 0 |
 | Fixed plan | 8 extra | 4 | 4 | 3 |
-| AI model | not measured yet | | | |
+| Gemini 3.5 Flash Lite | 12 basic | 11 | 11 | 0 |
+| Gemini 3.5 Flash Lite | 8 extra | 6 | 4 | 1 |
+| Granite 4 Tiny, on a computer without a graphics card | 12 basic | 1 | 4 | 0 |
+| Granite 4 Tiny, on a computer without a graphics card | 8 extra | 2 | 2 | 0 |
 
-The fixed plan is the baseline. Its 12 of 12 only shows that the parts work together. The extra problems show why rules are not enough, and also why a person approves: three times the plan proposed a change that would not have helped. An AI model is worth its cost only if it does better on them.
+The fixed plan is the baseline. Its 12 of 12 only shows that the parts work together. On the extra problems it proposed three changes that would not have helped.
+
+Gemini found the cause more often there, 6 of 8 instead of 4, and proposed one wrong change instead of three. It was not better at choosing the action, and in two of the simple cases it got either the cause or the action wrong. A very small model is not good enough for this work. So the choice of model matters, and a person still has to approve.
+
+Each model was run once, in December 2026, and another run can differ by a case or two. Gemini used about 8,000 tokens per ticket.
 
 ## Safety
 
@@ -89,7 +96,7 @@ The fixed plan is the baseline. Its 12 of 12 only shows that the parts work toge
 - **Never repeated by itself.** If an action does not confirm, the page says so and a person looks.
 - **A record of everything.** Every step and decision is logged, and each entry is linked to the one before it, so later edits are visible.
 
-`python -m pytest` runs 35 tests. They cover these rules, the connection to an AI model with recorded answers, the MCP server as its own program and the web page.
+`python -m pytest` runs 36 tests. They cover these rules, the connection to an AI model with recorded answers, the MCP server as its own program and the web page.
 
 ## Use it for your own integration
 

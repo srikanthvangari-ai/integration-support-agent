@@ -272,6 +272,15 @@ def test_chat_model_works_through_a_ticket(service, broken):
     assert sent[0]["tools"][0]["function"]["parameters"]["type"] == "object"
 
 
+def test_fields_added_by_the_service_are_sent_back(service):
+    status, body = said("check_interface", '{"interface": "orders-erp"}')
+    signature = {"google": {"thought_signature": "abc"}}
+    body["choices"][0]["message"]["tool_calls"][0]["extra_content"] = signature
+    model, sent = chat((status, body), said(text="Done."), said(text="Done."))
+    go(service, model=model)
+    assert sent[1]["messages"][2]["tool_calls"][0]["extra_content"] == signature
+
+
 def test_model_outage_ends_the_investigation_cleanly(service):
     model, _ = chat((500, {}), (500, {}), (500, {}))
     run, status = go(service, model=model)

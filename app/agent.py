@@ -44,7 +44,7 @@ async def investigate(ticket: str, gate: Gate, model) -> str:
                                  {"role": "user", "content": "Finish by calling propose_action. Use unknown if the cause is not clear."}]
                     continue
                 messages.append({"role": "assistant", "content": reply.text, "tool_calls": [
-                    {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args or {})}}
+                    {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args or {})}, **c.extra}
                     for c in reply.calls]})
                 for call in reply.calls:
                     if call.args is None:
